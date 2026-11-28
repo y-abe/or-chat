@@ -1,0 +1,1 @@
+{"background_color":"#111111","description":"保存しない OpenRouter 直叩きチャット","display":"standalone","icons":[{"sizes":"192x192","src":"icon-192.png","type":"image/png"},{"sizes":"512x512","src":"icon-512.png","type":"image/png"}],"name":"OpenRouter Chat","scope":"./","short_name":"OR Chat","start_url":"./index.html","theme_color":"#111111"}

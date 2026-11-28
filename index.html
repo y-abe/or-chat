@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenRouter Chat</title>
+<meta name="description" content="A no-storage chat that calls OpenRouter directly">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OR Chat">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #111111; --muted: #666666; --line: #dddddd;
+    --box: #f6f6f6; --accent: #0b5cad;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111111; --fg: #eeeeee; --muted: #999999; --line: #333333;
+      --box: #1b1b1b; --accent: #6ab0f5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--fg);
+    max-width: 720px; margin: 0 auto; padding: 1em;
+    line-height: 1.6;
+  }
+  h1 { font-size: 1.1em; margin: 0.2em 0 0.6em; }
+  .row { display: flex; gap: 0.5em; margin-bottom: 0.6em; flex-wrap: wrap; }
+  .row > * { min-width: 0; }
+  input[type="password"], input[type="number"], select, textarea {
+    width: 100%; padding: 0.55em; font-size: 1em;
+    background: var(--bg); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  #key { flex: 1.4; }
+  #model { flex: 1; }
+  #effort { flex: 0.55; }
+  #maxtok { flex: 0.5; min-width: 6.5em; }
+  textarea { min-height: 5em; resize: vertical; }
+  button {
+    padding: 0.55em 1.1em; font-size: 1em; cursor: pointer;
+    background: var(--box); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #clear { font-size: 0.85em; padding: 0.4em 0.8em; }
+  .msg { border-top: 1px solid var(--line); padding: 0.8em 0 0.4em; }
+  .who { font-size: 0.8em; color: var(--muted); margin-bottom: 0.2em; }
+  .body { word-break: break-word; }
+  .body.plain { white-space: pre-wrap; }
+  .body p { margin: 0.4em 0; }
+  .body h1, .body h2, .body h3, .body h4 { margin: 0.7em 0 0.3em; line-height: 1.3; }
+  .body h1 { font-size: 1.25em; } .body h2 { font-size: 1.15em; } .body h3 { font-size: 1.05em; } .body h4 { font-size: 1em; }
+  .body ul, .body ol { margin: 0.4em 0; padding-left: 1.5em; }
+  .body li { margin: 0.15em 0; }
+  .body blockquote { margin: 0.4em 0; padding-left: 0.8em; border-left: 3px solid var(--line); color: var(--muted); }
+  .body hr { border: none; border-top: 1px solid var(--line); margin: 0.8em 0; }
+  .body code { background: var(--box); padding: 0.1em 0.3em; border-radius: 4px; font-size: 0.92em; }
+  .body pre { background: var(--box); padding: 0.7em; border-radius: 6px; overflow-x: auto; }
+  .body pre code { background: none; padding: 0; }
+  .body table { border-collapse: collapse; margin: 0.5em 0; display: block; overflow-x: auto; }
+  .body th, .body td { border: 1px solid var(--line); padding: 0.3em 0.6em; text-align: left; }
+  .body a { color: var(--accent); }
+  .foot { display: flex; align-items: center; gap: 0.8em; margin-top: 0.3em; }
+  .cost { color: var(--muted); font-size: 0.8em; }
+  .copy { font-size: 0.8em; padding: 0.2em 0.7em; }
+  .err { color: #c0392b; white-space: pre-wrap; }
+  @media (prefers-color-scheme: dark) { .err { color: #ff8a7a; } }
+  .waiting { color: var(--muted); border-top: 1px solid var(--line); padding: 0.8em 0 0.4em; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+</style>
+</head>
+<body>
+<h1>OpenRouter Chat</h1>
+
+<div class="row">
+  <input id="key" type="password" autocomplete="current-password" placeholder="OpenRouter API key (sk-or-v1-...)">
+  <select id="model">
+    <option value="openrouter/auto">Auto</option>
+    <option value="anthropic/claude-fable-5.2">Claude Fable 5.2</option>
+    <option value="anthropic/claude-opus-5.5">Claude Opus 5.5</option>
+    <option value="anthropic/claude-sonnet-5.5">Claude Sonnet 5.5</option>
+    <option value="anthropic/claude-haiku-5.5">Claude Haiku 5.5</option>
+    <option value="openai/gpt-6.2-astra">GPT-6.2 Astra</option>
+    <option value="openai/gpt-6.2-sol">GPT-6.2 Sol</option>
+    <option value="openai/gpt-6.1-terra">GPT-6.1 Terra</option>
+    <option value="openai/gpt-6-luna">GPT-6 Luna</option>
+    <option value="google/gemini-4-neon">Gemini 4 Neon</option>
+    <option value="google/gemini-4-carbon">Gemini 4 Carbon</option>
+    <option value="google/gemini-4-hydrogen">Gemini 4 Hydrogen</option>
+    <option value="google/gemini-4-argon">Gemini 4 Argon</option>
+    <option value="google/gemini-3.8-flash">Gemini 3.8 Flash</option>
+  </select>
+  <select id="effort" title="Reasoning effort (supported models only)">
+    <option value="">effort: none</option>
+    <option value="low">effort: low</option>
+    <option value="medium">effort: medium</option>
+    <option value="high">effort: high</option>
+  </select>
+  <input id="maxtok" type="number" min="1" step="1" value="4096" title="max_tokens (empty = no limit)" placeholder="max_tokens">
+</div>
+
+<div id="log"></div>
+
+<div class="row" style="margin-top:1em;">
+  <textarea id="input" placeholder="Type a message (Cmd/Ctrl+Enter to send)"></textarea>
+</div>
+<div class="row">
+  <button id="send">Send</button>
+  <button id="clear" type="button">Clear</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script>
+  // The conversation lives only in this variable. No localStorage / sessionStorage / cookies.
+  let messages = [];
+  const logEl = document.getElementById('log');
+  const inputEl = document.getElementById('input');
+  const sendBtn = document.getElementById('send');
+
+  function fmtCost(c) {
+    if (typeof c !== 'number') return '';
+    return '$' + (c < 0.01 ? c.toPrecision(3) : c.toFixed(4));
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // Minimal Markdown: headings, bold/italic/strike, lists, quotes, hr,
+  // code (inline + fenced), links, tables. Math spans are protected first
+  // and handed to KaTeX afterwards.
+  function renderMarkdown(src) {
+    const stash = [];
+    const keep = (html) => { stash.push(html); return '\u0001' + (stash.length - 1) + '\u0002'; };
+    let s = src;
+    s = s.replace(/```[^\n]*\n([\s\S]*?)(?:```|$)/g, (m, code) => keep('<pre><code>' + escapeHtml(code.replace(/\n$/, '')) + '</code></pre>'));
+    s = s.replace(/\$\$([\s\S]+?)\$\$/g, (m) => keep(m));
+    s = s.replace(/\\\[([\s\S]+?)\\\]/g, (m) => keep(m));
+    s = s.replace(/\\\(([\s\S]+?)\\\)/g, (m) => keep(m));
+    s = s.replace(/`([^`\n]+)`/g, (m, code) => keep('<code>' + escapeHtml(code) + '</code>'));
+    s = s.replace(/\$([^$\n]+?)\$/g, (m) => keep(m));
+    s = escapeHtml(s);
+
+    const inline = (t) => t
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/__([^_]+)__/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+      .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+
+    const lines = s.split('\n');
+    let html = '';
+    let i = 0;
+    const isTableSep = (t) => /^\|?[\s:|-]+\|?$/.test(t) && t.indexOf('-') >= 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      const t = line.trim();
+      if (t === '') { i++; continue; }
+      if (t.charCodeAt(0) === 1) { html += t; i++; continue; } // stashed block (code fence)
+      const h = t.match(/^(#{1,4})\s+(.*)$/);
+      if (h) { html += '<h' + h[1].length + '>' + inline(h[2]) + '</h' + h[1].length + '>'; i++; continue; }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) { html += '<hr>'; i++; continue; }
+      if (t.indexOf('|') >= 0 && i + 1 < lines.length && isTableSep(lines[i + 1].trim())) {
+        const cells = (r) => r.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        const head = cells(t);
+        i += 2;
+        let body = '';
+        while (i < lines.length && lines[i].trim().indexOf('|') >= 0 && lines[i].trim() !== '') {
+          body += '<tr>' + cells(lines[i].trim()).map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>';
+          i++;
+        }
+        html += '<table><thead><tr>' + head.map((c) => '<th>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table>';
+        continue;
+      }
+      if (/^&gt;\s?/.test(t)) {
+        const qs = [];
+        while (i < lines.length && /^&gt;\s?/.test(lines[i].trim())) { qs.push(lines[i].trim().replace(/^&gt;\s?/, '')); i++; }
+        html += '<blockquote>' + qs.map(inline).join('<br>') + '</blockquote>';
+        continue;
+      }
+      if (/^[-*+]\s+/.test(t)) {
+        const items = [];
+        while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^[-*+]\s+/, '')); i++; }
+        html += '<ul>' + items.map((x) => '<li>' + inline(x) + '</li>').join('') + '</ul>';
+        continue;
+      }
+      if (/^\d+[.)]\s+/.test(t)) {
+        const items = [];
+        while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) { items.push(lines[i].trim().replace(/^\d+[.)]\s+/, '')); i++; }
+        html += '<ol>' + items.map((x) => '<li>' + inline(x) + '</li>').join('') + '</ol>';
+        continue;
+      }
+      const ps = [t];
+      i++;
+      while (i < lines.length) {
+        const n = lines[i].trim();
+        if (n === '' || n.charCodeAt(0) === 1 || /^#{1,4}\s/.test(n) || /^(-{3,}|\*{3,}|_{3,})$/.test(n) ||
+            /^&gt;\s?/.test(n) || /^[-*+]\s+/.test(n) || /^\d+[.)]\s+/.test(n)) break;
+        ps.push(n); i++;
+      }
+      html += '<p>' + ps.map(inline).join('<br>') + '</p>';
+    }
+    html = html.replace(/\u0001(\d+)\u0002/g, (m, n) => stash[Number(n)]);
+    return html;
+  }
+
+  function renderMath(el) {
+    if (window.renderMathInElement) {
+      try {
+        renderMathInElement(el, { delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '\\(', right: '\\)', display: false },
+          { left: '$', right: '$', display: false }
+        ], throwOnError: false });
+      } catch (e) { /* keep the raw text if math fails */ }
+    }
+  }
+
+  function addBlock(who, text, costLine, markdown) {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg';
+    const w = document.createElement('div');
+    w.className = 'who';
+    w.textContent = who;
+    const b = document.createElement('div');
+    b.className = 'body';
+    if (markdown) {
+      b.innerHTML = renderMarkdown(text);
+    } else {
+      b.classList.add('plain');
+      b.textContent = text;
+    }
+    wrap.appendChild(w);
+    wrap.appendChild(b);
+    if (costLine !== null && costLine !== undefined) {
+      const f = document.createElement('div');
+      f.className = 'foot';
+      const c = document.createElement('span');
+      c.className = 'cost';
+      c.textContent = costLine;
+      const cp = document.createElement('button');
+      cp.className = 'copy';
+      cp.type = 'button';
+      cp.textContent = 'Copy';
+      cp.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(text); cp.textContent = 'Copied'; }
+        catch (e) { cp.textContent = 'Failed'; }
+        setTimeout(() => { cp.textContent = 'Copy'; }, 1500);
+      });
+      f.appendChild(c);
+      f.appendChild(cp);
+      wrap.appendChild(f);
+    }
+    logEl.appendChild(wrap);
+    if (markdown) renderMath(b);
+    wrap.scrollIntoView({ block: 'end' });
+    return b;
+  }
+
+  document.getElementById('clear').addEventListener('click', () => {
+    messages = [];
+    logEl.innerHTML = '';
+    inputEl.focus();
+  });
+
+  async function send() {
+    const key = document.getElementById('key').value.trim();
+    const model = document.getElementById('model').value;
+    const effort = document.getElementById('effort').value;
+    const maxTok = parseInt(document.getElementById('maxtok').value, 10);
+    const text = inputEl.value.trim();
+    if (!key) { alert('Enter your API key (it is never stored)'); return; }
+    if (!text) { return; }
+
+    messages.push({ role: 'user', content: text });
+    addBlock('You', text, null, false);
+    inputEl.value = '';
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Sending…';
+    const waitEl = document.createElement('div');
+    waitEl.className = 'waiting';
+    waitEl.textContent = 'Thinking…';
+    logEl.appendChild(waitEl);
+    waitEl.scrollIntoView({ block: 'end' });
+
+    try {
+      const payload = { model: model, messages: messages, usage: { include: true } };
+      if (Number.isFinite(maxTok) && maxTok > 0) { payload.max_tokens = maxTok; }
+      if (effort) { payload.reasoning = { effort: effort }; }
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + key,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = (data.error && data.error.message) ? data.error.message : ('HTTP ' + res.status);
+        const b = addBlock('Error', msg, null, false);
+        b.classList.add('err');
+        messages.pop(); // a failed question stays out of the history
+      } else {
+        const answer = data.choices[0].message.content || '';
+        messages.push({ role: 'assistant', content: answer });
+        let costLine = '';
+        if (data.usage) {
+          const u = data.usage;
+          costLine = (u.total_tokens != null ? u.total_tokens.toLocaleString() + ' tokens' : '');
+          if (typeof u.cost === 'number') costLine += (costLine ? ' · ' : '') + fmtCost(u.cost);
+          const rt = u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens;
+          if (rt) costLine += ' · reasoning ' + rt.toLocaleString();
+        }
+        addBlock(data.model || model, answer, costLine, true);
+      }
+    } catch (e) {
+      const hint = (e && e.message && (e.message.indexOf('Load failed') >= 0 || e.message.indexOf('Failed to fetch') >= 0))
+        ? '\n(Blocked in previews or some file:// browsers. Open the file in Chrome, or serve it over https.)'
+        : '';
+      const b = addBlock('Network error', e.message + hint, null, false);
+      b.classList.add('err');
+      messages.pop();
+    }
+    waitEl.remove();
+    sendBtn.disabled = false;
+    sendBtn.textContent = 'Send';
+    inputEl.focus();
+  }
+
+  sendBtn.addEventListener('click', send);
+  inputEl.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); send(); }
+  });
+
+  // PWA: register the service worker only over http(s); a local file skips it.
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  // Rebuild the model list from OpenRouter's public catalog on every load,
+  // so new models appear and retired ones vanish without editing this file.
+  // If the fetch fails, the options written in the HTML above stay as fallback.
+  (function loadModels() {
+    // Favorites are family slots, not fixed IDs: each pattern resolves to the
+    // newest matching model in the live catalog, so version bumps are absorbed.
+    const SLOTS = [
+      /^anthropic\/claude-fable-[\d.]+$/,
+      /^anthropic\/claude-opus-[\d.]+$/,
+      /^anthropic\/claude-sonnet-[\d.]+$/,
+      /^anthropic\/claude-haiku-[\d.]+$/,
+      /^openai\/gpt-[\d.]+-astra$/,
+      /^openai\/gpt-[\d.]+-sol$/,
+      /^openai\/gpt-[\d.]+-terra$/,
+      /^openai\/gpt-[\d.]+-luna$/,
+      /^google\/gemini-[\d.]+-neon$/,
+      /^google\/gemini-[\d.]+-carbon$/,
+      /^google\/gemini-[\d.]+-hydrogen$/,
+      /^google\/gemini-[\d.]+-argon$/,
+      /^google\/gemini-[\d.]+-flash$/
+    ];
+    const EXTRA = ['openrouter/auto'];
+    const sel = document.getElementById('model');
+    fetch('https://openrouter.ai/api/v1/models')
+      .then((r) => r.json())
+      .then((d) => {
+        const all = (d.data || []).filter((m) =>
+          m.id.indexOf(':batch') < 0 &&
+          (!m.architecture || !m.architecture.output_modalities ||
+           m.architecture.output_modalities.indexOf('text') >= 0));
+        if (!all.length) return;
+        const byId = {};
+        all.forEach((m) => { byId[m.id] = m; });
+        const resolved = [];
+        EXTRA.forEach((id) => { if (byId[id]) resolved.push(id); });
+        SLOTS.forEach((pat) => {
+          const cands = all.filter((m) => pat.test(m.id))
+            .sort((a, b) => (b.created || 0) - (a.created || 0));
+          if (cands.length && resolved.indexOf(cands[0].id) < 0) resolved.push(cands[0].id);
+        });
+        const label = (m) => (m.name || m.id).replace(/^[^:]+:\s*/, '');
+        const current = sel.value;
+        sel.innerHTML = '';
+        const favGroup = document.createElement('optgroup');
+        favGroup.label = 'Favorites';
+        resolved.forEach((id) => {
+          const o = document.createElement('option');
+          o.value = id;
+          o.textContent = label(byId[id]);
+          favGroup.appendChild(o);
+        });
+        if (favGroup.children.length) sel.appendChild(favGroup);
+        const providers = {};
+        all.forEach((m) => {
+          if (resolved.indexOf(m.id) >= 0) return;
+          const p = m.id.split('/')[0];
+          (providers[p] = providers[p] || []).push(m);
+        });
+        Object.keys(providers).sort().forEach((p) => {
+          const g = document.createElement('optgroup');
+          g.label = p;
+          providers[p]
+            .sort((a, b) => (b.created || 0) - (a.created || 0))
+            .forEach((m) => {
+              const o = document.createElement('option');
+              o.value = m.id;
+              o.textContent = label(m);
+              g.appendChild(o);
+            });
+          sel.appendChild(g);
+        });
+        if (byId[current]) sel.value = current;
+      })
+      .catch(() => {});
+  })();
+</script>
+</body>
+</html>
