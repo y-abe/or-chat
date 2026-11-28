@@ -45,6 +45,7 @@
   #key { flex: 1.4; }
   #model { flex: 1; }
   #effort { flex: 0.55; }
+  #web { flex: 0.55; }
   #maxtok { flex: 0.5; min-width: 6.5em; }
   textarea { min-height: 5em; resize: vertical; }
   button {
@@ -108,6 +109,10 @@
     <option value="high">effort: high</option>
   </select>
   <input id="maxtok" type="number" min="1" step="1" value="4096" title="max_tokens (empty = no limit)" placeholder="max_tokens">
+  <select id="web" title="Web search (OpenRouter web plugin)">
+    <option value="">web: off</option>
+    <option value="on">web: on</option>
+  </select>
 </div>
 
 <div id="log"></div>
@@ -302,6 +307,7 @@
       const payload = { model: model, messages: messages, usage: { include: true } };
       if (Number.isFinite(maxTok) && maxTok > 0) { payload.max_tokens = maxTok; }
       if (effort) { payload.reasoning = { effort: effort }; }
+      if (document.getElementById('web').value) { payload.plugins = [{ id: 'web', max_results: 5 }]; }
       const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -327,7 +333,30 @@
           const rt = u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens;
           if (rt) costLine += ' · reasoning ' + rt.toLocaleString();
         }
-        addBlock(data.model || model, answer, costLine, true);
+        const b = addBlock(data.model || model, answer, costLine, true);
+        const anns = (data.choices[0].message.annotations || [])
+          .filter((a) => a.type === 'url_citation' && a.url_citation && a.url_citation.url);
+        if (anns.length) {
+          const seen = new Set();
+          const list = document.createElement('ul');
+          anns.forEach((a) => {
+            const u = a.url_citation;
+            if (seen.has(u.url)) return;
+            seen.add(u.url);
+            const li = document.createElement('li');
+            const link = document.createElement('a');
+            link.href = u.url; link.target = '_blank'; link.rel = 'noopener';
+            link.textContent = u.title || u.url;
+            li.appendChild(link);
+            list.appendChild(li);
+          });
+          if (list.children.length) {
+            const h = document.createElement('p');
+            h.innerHTML = '<strong>Sources</strong>';
+            b.appendChild(h);
+            b.appendChild(list);
+          }
+        }
       }
     } catch (e) {
       const hint = (e && e.message && (e.message.indexOf('Load failed') >= 0 || e.message.indexOf('Failed to fetch') >= 0))
